@@ -1,0 +1,100 @@
+/* Call-to-action button. "View all" (.forward) is the primary action: outlined at rest, filled
+   on hover with the theme's card surface and blue-grey edge. "Back to carousel" (.back) is the same shape but quieter. */
+.link {
+	align-self: center;
+	display: inline-flex;
+	align-items: center;
+	line-height: 1;
+	gap: 0.6rem;
+	padding: 0.8rem 1.6rem;
+	border-radius: 0.5rem; /* matches the site's other buttons */
+	border: 1px solid var(--text-primary);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 1.05rem;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	transition:
+		background-color 0.2s ease,
+		color 0.2s ease,
+		border-color 0.2s ease,
+		box-shadow 0.2s ease,
+		transform 0.2s ease;
+}
+
+.link:focus-visible {
+	outline: 2px solid var(--accent-color);
+	outline-offset: 3px;
+}
+
+.link:active {
+	transform: scale(0.97);
+}
+
+/* SVG icon, sized to the text and centered by the button's flex alignment (an inline
+   text glyph would sit on the baseline instead). */
+.icon {
+	display: block;
+	flex: none;
+	width: 1.15em;
+	height: 1.15em;
+	transition: transform 0.2s ease;
+}
+
+/* ---- Primary: View all ---- */
+
+/* Hover fills with the theme's card hover surface and blue-grey focus edge (both tokens
+   switch with light/dark). It never fills with the text color: the custom cursor is drawn
+   in the text color, so that would hide it while hovering. */
+.forward:hover {
+	background: var(--card-surface-hover);
+	border-color: var(--input-focus-border);
+	box-shadow: var(--project-card-hover-shadow), var(--glass-inset);
+}
+
+/* Light mode: the warm accent tan for the hover edge, matching the contact Submit button. */
+:global(body.light) .forward:hover {
+	border-color: var(--accent-color);
+}
+
+.forward:hover .icon {
+	transform: scale(1.12);
+}
+
+/* ---- Secondary: Back to carousel ---- */
+
+.back {
+	padding: 0.6rem 1.25rem;
+	font-size: 0.95rem;
+	font-weight: 500;
+	border-color: var(--tech-badge-bg);
+	opacity: 0.8;
+}
+
+.back:hover {
+	opacity: 1;
+	background: var(--tech-badge-bg);
+}
+
+.back:hover .icon {
+	transform: scale(1.12);
+}
+
+/* Tablet and below the projects container drops its gap, so space the button itself. */
+@media (max-width: 1024px) {
+	.link {
+		margin-top: 1.25rem;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.link,
+	.icon {
+		transition: none;
+	}
+
+	.link:active {
+		transform: none;
+	}
+}

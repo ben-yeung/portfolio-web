@@ -15,6 +15,9 @@ import { projects } from "@/data/projects";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import ProjectCarousel from "@/components/ProjectCarousel/ProjectCarousel";
 import MobileProjectsCarousel from "@/components/MobileProjectsCarousel/MobileProjectsCarousel";
+import ProjectGrid from "@/components/ProjectGrid/ProjectGrid";
+import ViewSwitchLink from "@/components/ProjectGrid/ViewSwitchLink";
+import { useProjectsView } from "@/hooks/useProjectsView";
 
 const fadeInUp = {
 	initial: { opacity: 0, y: 30 },
@@ -30,6 +33,7 @@ export default function Home() {
 	// Tablets and below (≤1024px) — where the desktop two-row carousel collapses — use the
 	// single-column swipe carousel instead.
 	const isTabletOrBelow = useMediaQuery("(max-width: 1024px)");
+	const [projectsView, setProjectsView] = useProjectsView();
 	const [currentTitle, setCurrentTitle] = useState(0);
 	const [displayedText, setDisplayedText] = useState("");
 	const [isTyping, setIsTyping] = useState(true);
@@ -118,12 +122,26 @@ export default function Home() {
 		if (!cursor) return;
 
 		let isClickable = false;
+		let hidden = true;
 
-		const handleMouseMove = (e: MouseEvent) => {
-			cursor.style.left = `${e.clientX}px`;
-			cursor.style.top = `${e.clientY}px`;
-			cursor.classList.remove(styles.cursorHidden);
+		// Position only: a compositor transform, no layout. A DOM cursor always trails the
+		// OS cursor by a frame or two, so where the browser offers pointer prediction
+		// (Chromium's getPredictedEvents) we draw at the first predicted point to win back
+		// some of that latency.
+		const handlePointerMove = (e: PointerEvent) => {
+			if (e.pointerType !== "mouse") return;
+			const predicted = typeof e.getPredictedEvents === "function" ? e.getPredictedEvents()[0] : undefined;
+			const p = predicted ?? e;
+			cursor.style.transform = `translate3d(${p.clientX}px, ${p.clientY}px, 0)`;
+			if (hidden) {
+				hidden = false;
+				cursor.classList.remove(styles.cursorHidden);
+			}
+		};
 
+		// Hover state: pointerover fires only when the element under the pointer changes,
+		// so the closest() lookups no longer run on every move.
+		const handlePointerOver = (e: PointerEvent) => {
 			const target = e.target as HTMLElement;
 			const clickable = !!(
 				target.tagName === "A" ||
@@ -149,17 +167,23 @@ export default function Home() {
 			cursor.classList.remove(styles.cursorClick);
 			cursor.classList.toggle(styles.cursorHover, isClickable);
 		};
-		const handleBlur = () => cursor.classList.add(styles.cursorHidden);
-		const handleDocMouseLeave = () => cursor.classList.add(styles.cursorHidden);
+		const hide = () => {
+			hidden = true;
+			cursor.classList.add(styles.cursorHidden);
+		};
+		const handleBlur = hide;
+		const handleDocMouseLeave = hide;
 
-		window.addEventListener("mousemove", handleMouseMove);
+		window.addEventListener("pointermove", handlePointerMove, { passive: true });
+		window.addEventListener("pointerover", handlePointerOver, { passive: true });
 		window.addEventListener("mousedown", handleMouseDown);
 		window.addEventListener("mouseup", handleMouseUp);
 		window.addEventListener("blur", handleBlur);
 		document.documentElement.addEventListener("mouseleave", handleDocMouseLeave);
 
 		return () => {
-			window.removeEventListener("mousemove", handleMouseMove);
+			window.removeEventListener("pointermove", handlePointerMove);
+			window.removeEventListener("pointerover", handlePointerOver);
 			window.removeEventListener("mousedown", handleMouseDown);
 			window.removeEventListener("mouseup", handleMouseUp);
 			window.removeEventListener("blur", handleBlur);
@@ -195,9 +219,11 @@ export default function Home() {
 			<DotGrid />
 			<DotControls />
 			<div ref={cursorRef} className={`${styles.customCursor} ${styles.cursorHidden}`}>
-				<span className={styles.iconDefault}><FaRegHand /></span>
-				<span className={styles.iconHover}><FaRegHandPointer /></span>
-				<span className={styles.iconClick}><FaRegHandBackFist /></span>
+				<div className={styles.cursorInner}>
+					<span className={styles.iconDefault}><FaRegHand /></span>
+					<span className={styles.iconHover}><FaRegHandPointer /></span>
+					<span className={styles.iconClick}><FaRegHandBackFist /></span>
+				</div>
 			</div>
 			<Navbar />
 
@@ -282,7 +308,17 @@ export default function Home() {
 						Projects
 					</motion.h2>
 
-					{isTabletOrBelow ? <MobileProjectsCarousel projects={projects} /> : <ProjectCarousel projects={projects} />}
+					{projectsView === "grid" ? (
+						<>
+							<ViewSwitchLink to="carousel" count={projects.length} onSwitch={setProjectsView} />
+							<ProjectGrid projects={projects} />
+						</>
+					) : (
+						<>
+							{isTabletOrBelow ? <MobileProjectsCarousel projects={projects} /> : <ProjectCarousel projects={projects} />}
+							<ViewSwitchLink to="grid" count={projects.length} onSwitch={setProjectsView} />
+						</>
+					)}
 				</div>
 			</section>
 

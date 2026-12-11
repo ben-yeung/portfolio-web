@@ -62,6 +62,10 @@ body.dark {
 	/* Liquid-glass tokens (navbar tint) — shared by project cards, stack buttons, submit button */
 	--glass-surface: linear-gradient(180deg, rgba(37, 39, 44, 0.7), rgba(22, 24, 29, 0.55));
 	--glass-surface-hover: linear-gradient(180deg, rgba(37, 39, 44, 0.82), rgba(22, 24, 29, 0.68));
+	/* Opaque surfaces; --card-surface-hover is the hover fill for the call-to-action buttons
+	   ("View all projects", contact Submit). */
+	--card-surface: linear-gradient(180deg, rgb(33, 35, 40), rgb(24, 26, 31));
+	--card-surface-hover: linear-gradient(180deg, rgb(40, 42, 48), rgb(29, 31, 37));
 	--glass-edge: linear-gradient(180deg, rgba(124, 128, 138, 0.6), rgba(124, 128, 138, 0.34) 20%, rgba(124, 128, 138, 0.2) 45%, rgba(124, 128, 138, 0.1) 70%, rgba(124, 128, 138, 0.06));
 	--glass-inset: inset 0 1px 0 rgba(124, 128, 138, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.15);
 	/* Bottom-lit variants — project cards put the highlight on the bottom to round out the description area */
@@ -89,6 +93,8 @@ body.light {
 	/* Liquid-glass tokens (warm, matches the light navbar) — shared by project cards, stack buttons, submit button */
 	--glass-surface: linear-gradient(180deg, rgba(247, 236, 222, 0.62), rgba(231, 210, 182, 0.2));
 	--glass-surface-hover: linear-gradient(180deg, rgba(247, 236, 222, 0.78), rgba(231, 210, 182, 0.26));
+	--card-surface: linear-gradient(180deg, rgb(247, 239, 228), rgb(239, 228, 212));
+	--card-surface-hover: linear-gradient(180deg, rgb(250, 244, 235), rgb(243, 233, 219));
 	--glass-edge: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.6) 20%, rgba(255, 255, 255, 0.34) 45%, rgba(190, 168, 150, 0.26) 72%, rgba(135, 117, 100, 0.22));
 	--glass-inset: inset 0 1px 1px rgba(255, 255, 255, 0.7);
 	/* Bottom-lit variants — project cards put the highlight on the bottom to round out the description area */

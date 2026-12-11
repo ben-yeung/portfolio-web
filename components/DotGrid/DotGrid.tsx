@@ -21,6 +21,13 @@ const HEAD_EASE = 0.35; // how fast the head follower tracks the pointer
 const TOUCH_EASE = 0.055; // how fast the virtual pointer slides toward an active touch (low = smooth, gradual)
 const DOT_BASE_RADIUS = 1.1; // px, before growth
 const MAX_DPR = 2;
+// Dots are drawn batched by opacity, quantized to this many levels (visually lossless).
+const ALPHA_BUCKETS = 64;
+// Min ms between canvas redraws. High-refresh displays (120Hz ProMotion) would otherwise
+// redraw a full-screen, high-DPI canvas twice as often, doubling GPU work, and since every
+// ease below is per-frame the blob would also move ~2x faster there. 12ms keeps 60Hz at
+// every frame, takes every other frame at 120Hz and lands near 72fps at 144Hz.
+const MIN_FRAME_MS = 12;
 
 function smoothstep(t: number): number {
 	return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
@@ -57,6 +64,9 @@ export default function DotGrid() {
 		let lastSpacing = 0; // owned by buildGrid(); the spacing-rebuild subscriber reads it
 		const followers: Follower[] = Array.from({ length: FOLLOWER_COUNT }, () => ({ x: -9999, y: -9999 }));
 		const mouse = { x: -9999, y: -9999 };
+		// Per-frame draw queues, one per opacity level: flat [x, y, r, x, y, r, ...].
+		// Reused every frame (length reset) so the loop allocates nothing.
+		const buckets: number[][] = Array.from({ length: ALPHA_BUCKETS }, () => []);
 
 		// Tall/portrait screens read better with vertical-dominant blob motion. Recomputed per
 		// use (not cached) so a device rotation is respected on the next seed / bounce.
@@ -124,7 +134,13 @@ export default function DotGrid() {
 
 		let rafId = 0;
 
+		let lastDraw = -Infinity;
 		const frame = (ts: number) => {
+			if (ts - lastDraw < MIN_FRAME_MS) {
+				rafId = requestAnimationFrame(frame);
+				return;
+			}
+			lastDraw = ts;
 			const t = ts * 0.001;
 			const p = getParams();
 			const isDark = document.body.classList.contains("dark");
@@ -228,10 +244,28 @@ export default function DotGrid() {
 				d.a += (target - d.a) * p.fade;
 				if (d.a < 0.002) continue;
 
+				// Queue into an opacity bucket; drawn in batches below.
+				const b = Math.min(ALPHA_BUCKETS - 1, (d.a * ALPHA_BUCKETS) | 0);
+				buckets[b].push(d.x + ox, d.y + oy, Math.max(0, DOT_BASE_RADIUS * grow));
+			}
+
+			// One path + one fill per opacity level instead of one per dot (~700 → ≤64 fill
+			// calls per frame). Fewer draw calls means less raster work each frame, and every
+			// backdrop-filter above the canvas has to be recomputed whenever the canvas changes.
+			for (let b = 0; b < ALPHA_BUCKETS; b++) {
+				const q = buckets[b];
+				if (q.length === 0) continue;
 				ctx.beginPath();
-				ctx.arc(d.x + ox, d.y + oy, Math.max(0, DOT_BASE_RADIUS * grow), 0, Math.PI * 2);
-				ctx.fillStyle = `rgba(${cr},${cg},${cb},${d.a})`;
+				for (let k = 0; k < q.length; k += 3) {
+					const x = q[k];
+					const y = q[k + 1];
+					const r = q[k + 2];
+					ctx.moveTo(x + r, y);
+					ctx.arc(x, y, r, 0, Math.PI * 2);
+				}
+				ctx.fillStyle = `rgba(${cr},${cg},${cb},${(b + 0.5) / ALPHA_BUCKETS})`;
 				ctx.fill();
+				q.length = 0;
 			}
 
 			rafId = requestAnimationFrame(frame);
