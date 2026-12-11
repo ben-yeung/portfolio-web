@@ -8,13 +8,25 @@
 	cursor: none;
 }
 
+/* Outer wrapper: positioned ONLY via a compositor transform (set from JS on each
+   pointer move). No transition and no left/top, so moving it never triggers layout
+   or repaint and it reaches the screen as early as possible. */
 .customCursor {
 	position: fixed;
+	left: 0;
+	top: 0;
+	pointer-events: none;
+	z-index: 10000;
+	will-change: transform;
+}
+
+/* Inner element: the visual hand. Owns the offset, tilt, state scaling and
+   transitions, which only change on hover/click, never per move. Uses scale
+   rather than font-size so state changes don't relayout or re-rasterize the glyph. */
+.cursorInner {
 	font-size: 1.375rem;
 	line-height: 1;
 	color: var(--text-primary);
-	pointer-events: none;
-	z-index: 10000;
 	/* offset so the fingertip sits on the actual pointer location */
 	transform: translate(-32%, -8%) rotate(-12deg);
 	transform-origin: 32% 8%;
@@ -22,22 +34,19 @@
 	transition:
 		transform 0.18s ease,
 		color 0.2s ease,
-		font-size 0.18s ease,
 		opacity 0.25s ease;
 }
 
-.customCursor.cursorHidden {
+.cursorHidden .cursorInner {
 	opacity: 0;
 }
 
-.customCursor.cursorHover {
-	font-size: 1.5625rem;
-	transform: translate(-32%, -8%) rotate(-12deg) scale(1.1);
+.cursorHover .cursorInner {
+	transform: translate(-32%, -8%) rotate(-12deg) scale(1.25);
 }
 
-.customCursor.cursorClick {
-	font-size: 1.75rem;
-	transform: translate(-32%, -8%) rotate(-12deg) scale(0.85);
+.cursorClick .cursorInner {
+	transform: translate(-32%, -8%) rotate(-12deg) scale(1.08);
 }
 
 /* Icon visibility — only the relevant icon is shown via CSS, controlled by
@@ -63,11 +72,11 @@
 	display: block;
 }
 
-body.dark .customCursor {
+body.dark .cursorInner {
 	color: rgba(255, 255, 255, 0.9);
 }
 
-body.light .customCursor {
+body.light .cursorInner {
 	color: rgba(30, 24, 18, 0.9);
 }
 
@@ -574,34 +583,59 @@ body.light .customCursor {
 	opacity: 0;
 }
 
+/* Hover matches the "View all projects" call-to-action (ViewSwitchLink.module.css): the
+   theme's card surface with the blue-grey focus edge. Never filled with the text color, which would hide the custom cursor. */
 .submitButton {
 	padding: 0.9em 1.8em;
+	font-family: inherit; /* buttons don't inherit the page font by default */
 	font-size: calc(var(--contact-control-font) * 1.1);
-	font-weight: 500;
-	/* Liquid-glass surface matching the navbar / cards. Theme-aware text color so
-	   it stays readable on both the dark slate and light warm glass. Reset the
-	   native button appearance + background-color so the default opaque ButtonFace
-	   doesn't show through the translucent glass (this is what made it differ from
-	   the stack <div> buttons). */
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	line-height: 1;
 	-webkit-appearance: none;
 	appearance: none;
-	background-color: transparent;
-	background-image: var(--glass-surface), var(--glass-edge);
-	background-origin: border-box;
-	background-clip: padding-box, border-box;
-	border: 1px solid transparent;
+	/* Rest: the glass gradient (no backdrop blur) with the form fields' light border. */
+	background: var(--glass-surface);
+	border: 1px solid var(--input-border);
+	box-shadow: var(--glass-inset);
 	color: var(--text-primary);
 	border-radius: 0.5rem;
-	-webkit-backdrop-filter: blur(3px) saturate(120%);
-	backdrop-filter: blur(3px) saturate(120%);
-	box-shadow: var(--glass-inset);
-	transition: all 0.3s ease;
+	transition:
+		background-color 0.2s ease,
+		border-color 0.2s ease,
+		box-shadow 0.2s ease,
+		transform 0.2s ease;
 	margin-top: 0.5rem;
 }
 
 .submitButton:hover:not(:disabled) {
-	background-image: var(--glass-surface-hover), var(--glass-edge);
-	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15), var(--glass-inset);
+	background: var(--card-surface-hover);
+	border-color: var(--input-focus-border);
+	box-shadow: var(--project-card-hover-shadow), var(--glass-inset);
+}
+
+/* Light mode: the warm accent tan for the hover edge instead of the blue-grey. */
+:global(body.light) .submitButton:hover:not(:disabled) {
+	border-color: var(--accent-color);
+}
+
+.submitButton:active:not(:disabled) {
+	transform: scale(0.97);
+}
+
+.submitButton:focus-visible {
+	outline: 2px solid var(--accent-color);
+	outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.submitButton {
+		transition: none;
+	}
+
+	.submitButton:active:not(:disabled) {
+		transform: none;
+	}
 }
 
 .submitButton:disabled {
