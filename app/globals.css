@@ -21,6 +21,12 @@ html {
 	   left to the root scale, so they grow on their own steeper curve. px/vw-based and floored
 	   at 16px so 1080p and below is unchanged; paddings use em to track this font size. */
 	--contact-control-font: clamp(16px, calc(16px + (100vw - 1920px) * 0.01041667), 36px);
+
+	/* The fixed theme / background-controls toggles form a column down the right edge.
+	   Its outer inset doubles as the page's full-bleed gutter: the desktop project carousel
+	   extends out to it on both sides so its fades end in line with the toggles. */
+	--toggle-inset: 2rem;
+	--toggle-size: 3rem;
 }
 
 html,

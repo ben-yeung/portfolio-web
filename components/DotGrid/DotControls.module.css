@@ -4,9 +4,9 @@
 .controlsToggle {
 	position: fixed;
 	bottom: 2.25rem;
-	right: 2rem;
-	width: 3rem;
-	height: 3rem;
+	right: var(--toggle-inset);
+	width: var(--toggle-size);
+	height: var(--toggle-size);
 	border-radius: 50%;
 	background: transparent;
 	cursor: none;
@@ -26,7 +26,7 @@
    theme-aware automatically. */
 .panel {
 	position: fixed;
-	right: 2rem;
+	right: var(--toggle-inset);
 	bottom: 6rem;
 	width: 220px;
 	padding: 0.9rem 1rem;
