@@ -8,6 +8,13 @@
 @media (min-width: 1025px) {
 	.carousel {
 		display: block;
+		/* Full-bleed to the toggle column: ignore .projectsContainer's max-width and span the
+		   section (100cqw = its content box, i.e. inside its 4rem padding), then reclaim the
+		   padding down to the toggle column's center line. Negative inline margins re-center it. */
+		--edge-inset: calc(var(--toggle-inset) + var(--toggle-size) / 2);
+		--bleed: calc((100cqw - 100%) / 2 + 4rem - var(--edge-inset));
+		width: calc(100% + 2 * var(--bleed));
+		margin-inline: calc(-1 * var(--bleed));
 	}
 }
 
