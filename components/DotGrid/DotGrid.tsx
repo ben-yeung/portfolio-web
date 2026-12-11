@@ -294,6 +294,7 @@ export default function DotGrid() {
 			const p = getParams();
 			const isDark = document.body.classList.contains("dark");
 			const [cr, cg, cb] = isDark ? p.colorDark : p.colorLight;
+			const baseOpacity = isDark ? p.baseOpacity : p.baseOpacityLight;
 
 			ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
 			bctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
@@ -422,7 +423,7 @@ export default function DotGrid() {
 				}
 				const wave = smoothstep((field - WAVE_CREST_FLOOR) / (1 - WAVE_CREST_FLOOR));
 				// Resting dots dim under a crest; blob dots brighten under it.
-				const rest = p.baseOpacity * (1 - p.waveAmount * wave);
+				const rest = baseOpacity * (1 - p.waveAmount * wave);
 				const lit = reveal * (tailFloor + (1 - tailFloor) * headProx);
 				const target = Math.max(rest, Math.min(1, lit * (1 + p.waveBoost * wave)));
 
@@ -431,7 +432,7 @@ export default function DotGrid() {
 				let grow = 1;
 				if (target > 0.01) {
 					const headDist = distHead || 0.0001;
-					const force = pushAmt * (reveal > p.baseOpacity ? reveal : 0);
+					const force = pushAmt * (reveal > baseOpacity ? reveal : 0);
 					ox = ((d.x - head.x) / headDist) * force;
 					oy = ((d.y - head.y) / headDist) * force;
 					grow = 1 + (p.grow - 1) * target + reveal * p.waveBoost * wave * 0.6;
@@ -447,7 +448,7 @@ export default function DotGrid() {
 				const pr = Math.max(0, DOT_BASE_RADIUS * grow);
 				// Only lit (blob) dots blur: resting dots stay crisp, and the blur fades in as a
 				// dot brightens above the resting level, so the transition has no hard edge.
-				const blurMix = d.m * smoothstep((d.a - p.baseOpacity) / TEXT_LIT_RAMP);
+				const blurMix = d.m * smoothstep((d.a - baseOpacity) / TEXT_LIT_RAMP);
 				const sharpA = d.a * (1 - blurMix);
 				const blurA = d.a * blurMix * TEXT_BLUR_DIM;
 
