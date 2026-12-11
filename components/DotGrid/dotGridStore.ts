@@ -24,6 +24,10 @@ export interface DotGridParams {
 	falloff: number;
 	/** Opacity of dots at rest, outside any blob (0 = hidden). */
 	baseOpacity: number;
+	/** Ambient wave depth: how much a crest dims the resting dots (0 = no wave, 1 = crest fully hides them). */
+	waveAmount: number;
+	/** How much a wave crest brightens dots inside the cursor blob (0 = none). */
+	waveBoost: number;
 	/** Dot color on the dark theme. */
 	colorDark: RGB;
 	/** Dot color on the light theme. */
@@ -39,7 +43,9 @@ export const DEFAULTS: DotGridParams = {
 	grow: 3.8,
 	fade: 0.28,
 	falloff: 0.87,
-	baseOpacity: 0,
+	baseOpacity: 0.2,
+	waveAmount: 0.75,
+	waveBoost: 0.9,
 	colorDark: [78, 82, 92], // dark space grey (muted, keeps text readable over dots)
 	colorLight: [135, 117, 100], // accent #877564
 };

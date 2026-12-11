@@ -10,3 +10,9 @@
 	z-index: -1;
 	pointer-events: none;
 }
+
+/* Second layer for dots behind text: blurred so they soften into a haze under the words.
+   Same box as the sharp canvas; the draw loop cross-fades each dot between the two. */
+.blurCanvas {
+	filter: blur(3px);
+}

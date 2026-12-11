@@ -9,7 +9,7 @@ import { dotGridSupported } from "./canRender";
 
 // The curated, "feelable" subset of params surfaced as sliders. All are numeric (the RGB
 // color params and the technical push/fade/falloff are intentionally left to the dev bridge).
-type NumericKey = "radius" | "spacing" | "edgeNoise" | "wake" | "grow" | "baseOpacity";
+type NumericKey = "radius" | "spacing" | "edgeNoise" | "wake" | "grow" | "baseOpacity" | "waveAmount";
 
 interface SliderDef {
 	key: NumericKey;
@@ -27,11 +27,12 @@ const SLIDERS: SliderDef[] = [
 	{ key: "wake", label: "Wake", min: 0, max: 1, step: 0.02, decimals: 2 },
 	{ key: "grow", label: "Grow", min: 1, max: 6, step: 0.1, decimals: 1 },
 	{ key: "baseOpacity", label: "Base opacity", min: 0, max: 0.5, step: 0.01, decimals: 2 },
+	{ key: "waveAmount", label: "Wave", min: 0, max: 1, step: 0.05, decimals: 2 },
 ];
 
 type SliderValues = Record<NumericKey, number>;
 
-// Snapshot the six surfaced params from the store into local slider state.
+// Snapshot the surfaced params from the store into local slider state.
 function readValues(): SliderValues {
 	const p = getParams();
 	return {
@@ -41,6 +42,7 @@ function readValues(): SliderValues {
 		wake: p.wake,
 		grow: p.grow,
 		baseOpacity: p.baseOpacity,
+		waveAmount: p.waveAmount,
 	};
 }
 
@@ -89,7 +91,7 @@ export default function DotControls() {
 
 	const handleReset = () => {
 		// Full reset to factory defaults — also clears any dev-bridge tuning of the params
-		// the panel doesn't surface (push / fade / falloff / colors), not just the six sliders.
+		// the panel doesn't surface (push / fade / falloff / colors), not just the sliders.
 		setParams(DEFAULTS);
 		setValues(readValues());
 	};

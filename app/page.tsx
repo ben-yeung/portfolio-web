@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { HiSun, HiMoon } from "react-icons/hi";
 import { SiReact, SiNextdotjs, SiNodedotjs, SiMongodb, SiJavascript, SiTypescript, SiSelenium } from "react-icons/si";
 import { FaRegHand, FaRegHandPointer, FaRegHandBackFist } from "react-icons/fa6";
+import { LuTextCursor } from "react-icons/lu";
 import emailjs from "@emailjs/browser";
 import styles from "./page.module.css";
 import Navbar from "@/components/NavBar/Navbar";
@@ -122,7 +123,52 @@ export default function Home() {
 		if (!cursor) return;
 
 		let isClickable = false;
+		let isText = false;
 		let hidden = true;
+		let textCheckQueued = false;
+		const lastPoint = { x: 0, y: 0 };
+
+		// Is the pointer over an actual glyph (not just padding or empty space inside a text
+		// element)? Resolves the caret under the point, then checks that the character there
+		// really covers it. Text inside links / buttons stays the pointer hand.
+		const overGlyph = (x: number, y: number): boolean => {
+			let node: Node | null = null;
+			let offset = 0;
+			if (typeof document.caretPositionFromPoint === "function") {
+				const pos = document.caretPositionFromPoint(x, y);
+				node = pos?.offsetNode ?? null;
+				offset = pos?.offset ?? 0;
+			} else if (typeof document.caretRangeFromPoint === "function") {
+				const r = document.caretRangeFromPoint(x, y);
+				node = r?.startContainer ?? null;
+				offset = r?.startOffset ?? 0;
+			}
+			if (!node || node.nodeType !== Node.TEXT_NODE) return false;
+			const len = node.nodeValue?.length ?? 0;
+			if (len === 0) return false;
+			const range = document.createRange();
+			// The caret sits between characters; test the ones on either side of it.
+			for (const i of [offset, offset - 1]) {
+				if (i < 0 || i >= len) continue;
+				if (!node.nodeValue![i].trim()) continue;
+				range.setStart(node, i);
+				range.setEnd(node, i + 1);
+				const rects = range.getClientRects();
+				for (let k = 0; k < rects.length; k++) {
+					const b = rects[k];
+					if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top && y <= b.bottom) return true;
+				}
+			}
+			return false;
+		};
+
+		const updateText = () => {
+			textCheckQueued = false;
+			const next = !isClickable && overGlyph(lastPoint.x, lastPoint.y);
+			if (next === isText) return;
+			isText = next;
+			cursor.classList.toggle(styles.cursorText, isText);
+		};
 
 		// Position only: a compositor transform, no layout. A DOM cursor always trails the
 		// OS cursor by a frame or two, so where the browser offers pointer prediction
@@ -133,6 +179,13 @@ export default function Home() {
 			const predicted = typeof e.getPredictedEvents === "function" ? e.getPredictedEvents()[0] : undefined;
 			const p = predicted ?? e;
 			cursor.style.transform = `translate3d(${p.clientX}px, ${p.clientY}px, 0)`;
+			// Glyph hit-testing is layout reads, so do it at most once per frame.
+			lastPoint.x = e.clientX;
+			lastPoint.y = e.clientY;
+			if (!textCheckQueued) {
+				textCheckQueued = true;
+				requestAnimationFrame(updateText);
+			}
 			if (hidden) {
 				hidden = false;
 				cursor.classList.remove(styles.cursorHidden);
@@ -223,6 +276,7 @@ export default function Home() {
 					<span className={styles.iconDefault}><FaRegHand /></span>
 					<span className={styles.iconHover}><FaRegHandPointer /></span>
 					<span className={styles.iconClick}><FaRegHandBackFist /></span>
+					<span className={styles.iconText}><LuTextCursor /></span>
 				</div>
 			</div>
 			<Navbar />
