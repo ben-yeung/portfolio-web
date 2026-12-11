@@ -28,7 +28,7 @@ const SLIDERS: SliderDef[] = [
 	{ key: "grow", label: "Grow", min: 1, max: 6, step: 0.1, decimals: 1 },
 	{ key: "baseOpacity", label: "Base (dark)", min: 0, max: 0.5, step: 0.01, decimals: 2 },
 	{ key: "baseOpacityLight", label: "Base (light)", min: 0, max: 0.5, step: 0.01, decimals: 2 },
-	{ key: "waveAmount", label: "Wave", min: 0, max: 1, step: 0.05, decimals: 2 },
+	{ key: "waveAmount", label: "Wave", min: 0, max: 2, step: 0.05, decimals: 2 },
 ];
 
 type SliderValues = Record<NumericKey, number>;
