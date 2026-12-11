@@ -72,6 +72,24 @@
 	display: block;
 }
 
+/* Text: an I-beam centred on the pointer, upright, shown over actual glyphs. It wins over
+   the hand states, and stays while pressing so selecting text keeps the I-beam. */
+.iconText {
+	display: none;
+}
+.cursorText .cursorInner {
+	transform: translate(-50%, -50%);
+	transform-origin: 50% 50%;
+}
+.cursorText .iconDefault,
+.cursorText .iconHover,
+.cursorText .iconClick {
+	display: none;
+}
+.cursorText .iconText {
+	display: block;
+}
+
 body.dark .cursorInner {
 	color: rgba(255, 255, 255, 0.9);
 }
