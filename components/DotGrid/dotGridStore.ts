@@ -22,9 +22,11 @@ export interface DotGridParams {
 	fade: number;
 	/** Topographic brightness falloff (0 = even light, 1 = bright core only). */
 	falloff: number;
-	/** Opacity of dots at rest, outside any blob (0 = hidden). */
+	/** Opacity of dots at rest, outside any blob, on the dark theme (0 = hidden). */
 	baseOpacity: number;
-	/** Ambient wave depth: how much a crest dims the resting dots (0 = no wave, 1 = crest fully hides them). */
+	/** Resting dot opacity on the light theme (baseOpacity applies to dark). */
+	baseOpacityLight: number;
+	/** Ambient wave glow: how much a crest brightens resting dots (0 = no wave, 1 = doubles their opacity). */
 	waveAmount: number;
 	/** How much a wave crest brightens dots inside the cursor blob (0 = none). */
 	waveBoost: number;
@@ -44,14 +46,15 @@ export const DEFAULTS: DotGridParams = {
 	fade: 0.28,
 	falloff: 0.87,
 	baseOpacity: 0.2,
-	waveAmount: 0.75,
+	baseOpacityLight: 0.1,
+	waveAmount: 0.9,
 	waveBoost: 0.9,
 	colorDark: [78, 82, 92], // dark space grey (muted, keeps text readable over dots)
 	colorLight: [135, 117, 100], // accent #877564
 };
 
 // The live control panel now exists: components/DotGrid/DotControls.tsx surfaces a curated
-// subset of these params (radius, spacing, edgeNoise, wake, grow, baseOpacity). The technical
+// subset of these params (radius, spacing, edgeNoise, wake, grow, baseOpacity, baseOpacityLight). The technical
 // params (push, fade, falloff) and the dot colors are intentionally left off the panel — tune
 // them via the dev-only window.dotGrid console bridge.
 // Spec: docs/superpowers/specs/2026-06-09-dot-grid-customization-panel-design.md

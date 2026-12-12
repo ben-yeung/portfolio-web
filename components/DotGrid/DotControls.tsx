@@ -9,7 +9,7 @@ import { dotGridSupported } from "./canRender";
 
 // The curated, "feelable" subset of params surfaced as sliders. All are numeric (the RGB
 // color params and the technical push/fade/falloff are intentionally left to the dev bridge).
-type NumericKey = "radius" | "spacing" | "edgeNoise" | "wake" | "grow" | "baseOpacity" | "waveAmount";
+type NumericKey = "radius" | "spacing" | "edgeNoise" | "wake" | "grow" | "baseOpacity" | "baseOpacityLight" | "waveAmount";
 
 interface SliderDef {
 	key: NumericKey;
@@ -26,8 +26,9 @@ const SLIDERS: SliderDef[] = [
 	{ key: "edgeNoise", label: "Edge noise", min: 0, max: 0.8, step: 0.02, decimals: 2 },
 	{ key: "wake", label: "Wake", min: 0, max: 1, step: 0.02, decimals: 2 },
 	{ key: "grow", label: "Grow", min: 1, max: 6, step: 0.1, decimals: 1 },
-	{ key: "baseOpacity", label: "Base opacity", min: 0, max: 0.5, step: 0.01, decimals: 2 },
-	{ key: "waveAmount", label: "Wave", min: 0, max: 1, step: 0.05, decimals: 2 },
+	{ key: "baseOpacity", label: "Base (dark)", min: 0, max: 0.5, step: 0.01, decimals: 2 },
+	{ key: "baseOpacityLight", label: "Base (light)", min: 0, max: 0.5, step: 0.01, decimals: 2 },
+	{ key: "waveAmount", label: "Wave", min: 0, max: 2, step: 0.05, decimals: 2 },
 ];
 
 type SliderValues = Record<NumericKey, number>;
@@ -42,6 +43,7 @@ function readValues(): SliderValues {
 		wake: p.wake,
 		grow: p.grow,
 		baseOpacity: p.baseOpacity,
+		baseOpacityLight: p.baseOpacityLight,
 		waveAmount: p.waveAmount,
 	};
 }

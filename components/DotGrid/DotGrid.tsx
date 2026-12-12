@@ -31,17 +31,20 @@ const ALPHA_BUCKETS = 64;
 // every frame, takes every other frame at 120Hz and lands near 72fps at 144Hz.
 const MIN_FRAME_MS = 12;
 
-// Ambient wave: several wave trains at different angles, wavelengths and tempos, summed.
-// Their crests interfere into irregular, shifting bands of dimmed dots that never settle
-// into a repeating pattern. Each train sloshes back and forth (sinusoidal phase sweep) on
-// top of a slow one-way drift, and its crest line bends along a moving ripple. A crest dims
-// resting dots (dark-on-dark in dark mode, light-on-light in light mode), and brightens dots
-// that are inside the cursor blob.
+// Ambient wave: a few broad, mostly vertical bands of light that sweep across the grid.
+// Each train is a long crest line whose travel direction wobbles slowly (so the bands lean
+// in irregular, changing directions) and whose crest bends along a moving ripple. Each
+// sloshes back and forth (sinusoidal phase sweep) on top of a slow one-way drift, at
+// incommensurate tempos so the bands never line up the same way twice. Trains combine as a
+// soft union, so they read as separate bands that brighten where they cross, never blobs.
+// A crest ILLUMINATES dots: resting dots brighten (lighter in dark mode, darker in light
+// mode) and dots inside the cursor blob brighten further. Nothing is ever dimmed.
 interface WaveTrain {
-	cos: number; // travel direction
-	sin: number;
+	deg: number; // mean travel direction (crests run perpendicular; ~0/180 = vertical bands)
+	wobbleDeg: number; // how far the direction swings either way
+	wobbleSpeed: number; // radians / s of that swing
 	k: number; // wavenumber (2π / wavelength px)
-	weight: number; // share of the summed field (weights sum to 1)
+	weight: number; // crest strength (0..1)
 	period: number; // seconds per back-and-forth cycle
 	sweep: number; // phase travelled each way (radians)
 	drift: number; // slow one-way phase drift (radians / s), keeps the pattern evolving
@@ -50,23 +53,24 @@ interface WaveTrain {
 	bendSpeed: number; // radians / s the bend travels along the crest
 	offset: number; // phase offset so trains start out of step
 }
-const wave = (deg: number, wavelength: number, rest: Omit<WaveTrain, "cos" | "sin" | "k">): WaveTrain => ({
-	cos: Math.cos((deg * Math.PI) / 180),
-	sin: Math.sin((deg * Math.PI) / 180),
-	k: (Math.PI * 2) / wavelength,
-	...rest,
-});
-// Periods / speeds are deliberately incommensurate so the trains drift in and out of phase.
+const train = (wavelength: number, rest: Omit<WaveTrain, "k">): WaveTrain => ({ k: (Math.PI * 2) / wavelength, ...rest });
 const WAVE_TRAINS: WaveTrain[] = [
-	wave(36, 560, { weight: 0.45, period: 17, sweep: Math.PI * 2.6, drift: 0.11, bendAmp: 70, bendK: (Math.PI * 2) / 950, bendSpeed: 0.31, offset: 0 }),
-	wave(-28, 410, { weight: 0.33, period: 23.3, sweep: Math.PI * 2.1, drift: -0.07, bendAmp: 55, bendK: (Math.PI * 2) / 700, bendSpeed: -0.43, offset: 2.1 }),
-	wave(112, 730, { weight: 0.22, period: 29.7, sweep: Math.PI * 1.7, drift: 0.05, bendAmp: 90, bendK: (Math.PI * 2) / 1300, bendSpeed: 0.23, offset: 4.4 }),
+	train(1150, { deg: 8, wobbleDeg: 20, wobbleSpeed: 0.07, weight: 1, period: 19, sweep: Math.PI * 1.6, drift: 0.09, bendAmp: 80, bendK: (Math.PI * 2) / 1100, bendSpeed: 0.27, offset: 0 }),
+	train(1500, { deg: 166, wobbleDeg: 24, wobbleSpeed: -0.053, weight: 0.85, period: 26.3, sweep: Math.PI * 1.3, drift: -0.06, bendAmp: 110, bendK: (Math.PI * 2) / 1500, bendSpeed: -0.19, offset: 2.3 }),
+	train(1850, { deg: -24, wobbleDeg: 18, wobbleSpeed: 0.041, weight: 0.7, period: 33.1, sweep: Math.PI * 1.1, drift: 0.045, bendAmp: 130, bendK: (Math.PI * 2) / 1900, bendSpeed: 0.15, offset: 4.6 }),
 ];
+// Crest band width: the part of each cosine above this level is lit (0.45 ≈ a third of
+// the wavelength, 0.68 ≈ a fifth), ramped with smoothstep so band edges are soft.
+const WAVE_BAND_FLOOR = 0.68;
+
 // Readability: where the lit blob sits behind text, its dots cross-fade onto a second canvas
 // that has a CSS blur, so they soften into a haze instead of competing with the letters.
 // The mask is per dot, measured from the text's own line boxes and feathered at the edges,
 // so there is no box: just dots that go soft as they approach the words.
-const TEXT_FEATHER = 34; // px, soft falloff from a line box's edge to fully sharp
+const TEXT_FEATHER = 12; // px, soft falloff from a glyph box's edge to fully sharp
+// Line boxes include line-height leading above and below the letters; trim this share of
+// the box height off the top and bottom so the blur hugs the glyphs.
+const TEXT_LINE_INSET = 0.16;
 const TEXT_MASK_EASE = 0.12; // per-frame ease of the mask, smooths scroll / typewriter changes
 const TEXT_MEASURE_MS = 250; // re-measure interval for text that changes on its own (typewriter)
 const TEXT_BLUR_DIM = 0.7; // blurred dots keep this share of their opacity
@@ -74,14 +78,14 @@ const TEXT_LIT_RAMP = 0.22; // opacity above the resting level over which blur f
 // Text inside these is ignored (the nav has its own glass; aria-hidden is decorative).
 const TEXT_IGNORE = "nav, [aria-hidden='true'], [data-dotgrid-ignore]";
 
-// Click ripples: a ring that expands from the click point. It adds into the wave field (so
-// it reads as a crest itself, brightening inside the blob) and shifts the phase of the
+// Click ripples: a ring of light that expands from the click point. It joins the wave
+// field (so it reads as a crest itself, brightening resting and blob dots) and shifts the phase of the
 // ambient trains as it passes, so their bands visibly bend around it.
 const RIPPLE_SPEED = 380; // px / s the ring expands
 const RIPPLE_WIDTH = 46; // px, ring thickness (gaussian sigma)
 const RIPPLE_LIFE_S = 4.5; // seconds until a ripple is dropped
 const RIPPLE_DECAY_S = 1.6; // amplitude time constant
-const RIPPLE_FIELD = 0.9; // how much the ring adds to the summed field
+const RIPPLE_FIELD = 0.9; // crest strength of the ring at its peak
 const RIPPLE_PHASE = 1.4; // radians the ring pushes ambient crests as it passes
 const RIPPLE_MAX = 6;
 interface Ripple {
@@ -90,8 +94,6 @@ interface Ripple {
 	t0: number; // seconds, same clock as the rAF timestamp
 }
 
-// Summed field above this level counts as a crest; the band from here to 1 ramps 0 → 1.
-const WAVE_CREST_FLOOR = 0.18;
 
 function smoothstep(t: number): number {
 	return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
@@ -204,7 +206,8 @@ export default function DotGrid() {
 					const r = rects[i];
 					if (r.width < 1 || r.height < 1) continue;
 					if (r.right < -TEXT_FEATHER || r.left > vw + TEXT_FEATHER || r.bottom < -TEXT_FEATHER || r.top > vh + TEXT_FEATHER) continue;
-					textRects.push(r.left, r.top, r.right, r.bottom);
+					const inset = r.height * TEXT_LINE_INSET;
+					textRects.push(r.left, r.top + inset, r.right, r.bottom - inset);
 				}
 			}
 			for (const d of dots) {
@@ -279,6 +282,8 @@ export default function DotGrid() {
 			ripples.push({ x: e.clientX, y: e.clientY, t0: performance.now() * 0.001 });
 		};
 		const wavePhase = new Float64Array(WAVE_TRAINS.length);
+		const waveCos = new Float64Array(WAVE_TRAINS.length);
+		const waveSin = new Float64Array(WAVE_TRAINS.length);
 		const waveBendT = new Float64Array(WAVE_TRAINS.length);
 
 		let rafId = 0;
@@ -294,6 +299,7 @@ export default function DotGrid() {
 			const p = getParams();
 			const isDark = document.body.classList.contains("dark");
 			const [cr, cg, cb] = isDark ? p.colorDark : p.colorLight;
+			const baseOpacity = isDark ? p.baseOpacity : p.baseOpacityLight;
 
 			ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
 			bctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
@@ -365,6 +371,9 @@ export default function DotGrid() {
 				const w = WAVE_TRAINS[i];
 				wavePhase[i] = w.sweep * Math.sin((waveT * Math.PI * 2) / w.period + w.offset) + w.drift * waveT;
 				waveBendT[i] = w.bendSpeed * waveT + w.offset;
+				const ang = ((w.deg + w.wobbleDeg * Math.sin(w.wobbleSpeed * waveT + w.offset)) * Math.PI) / 180;
+				waveCos[i] = Math.cos(ang);
+				waveSin[i] = Math.sin(ang);
 			}
 			rippleFrame.length = 0;
 			for (let i = ripples.length - 1; i >= 0; i--) {
@@ -403,8 +412,6 @@ export default function DotGrid() {
 				// Topographic brightness: peak under the cursor head, dim outward.
 				const distHead = Math.hypot(d.x - head.x, d.y - head.y);
 				const headProx = smoothstep(1 - distHead / R);
-				// Wave crest strength at this dot, 0..1: sum the trains, keep only the high
-				// interference peaks so crests are narrow, irregular and broken up.
 				// Click-ripple rings at this dot (summed).
 				let ring = 0;
 				for (let r = 0; r < rippleFrame.length; r += 4) {
@@ -412,17 +419,20 @@ export default function DotGrid() {
 					if (off > -3 && off < 3) ring += rippleFrame[r + 3] * Math.exp(-off * off);
 				}
 				const ringPhase = ring * RIPPLE_PHASE;
-				let field = ring * RIPPLE_FIELD;
+				// Wave crest strength at this dot, 0..1: soft union of each train's band and
+				// the ripple rings, so bands stay bands and just glow brighter where they cross.
+				let waveInv = 1 - Math.min(1, ring * RIPPLE_FIELD);
 				for (let i = 0; i < WAVE_TRAINS.length; i++) {
 					const w = WAVE_TRAINS[i];
-					const u = d.x * w.cos + d.y * w.sin; // along travel
-					const v = d.y * w.cos - d.x * w.sin; // along crest
+					const u = d.x * waveCos[i] + d.y * waveSin[i]; // along travel
+					const v = d.y * waveCos[i] - d.x * waveSin[i]; // along crest
 					const bend = w.bendAmp * Math.sin(v * w.bendK + waveBendT[i]);
-					field += w.weight * Math.cos((u + bend) * w.k - wavePhase[i] + ringPhase);
+					const c = 0.5 + 0.5 * Math.cos((u + bend) * w.k - wavePhase[i] + ringPhase);
+					waveInv *= 1 - w.weight * smoothstep((c - WAVE_BAND_FLOOR) / (1 - WAVE_BAND_FLOOR));
 				}
-				const wave = smoothstep((field - WAVE_CREST_FLOOR) / (1 - WAVE_CREST_FLOOR));
-				// Resting dots dim under a crest; blob dots brighten under it.
-				const rest = p.baseOpacity * (1 - p.waveAmount * wave);
+				const wave = 1 - waveInv;
+				// Crests illuminate: resting dots brighten, blob dots brighten further.
+				const rest = Math.min(1, baseOpacity * (1 + p.waveAmount * wave));
 				const lit = reveal * (tailFloor + (1 - tailFloor) * headProx);
 				const target = Math.max(rest, Math.min(1, lit * (1 + p.waveBoost * wave)));
 
@@ -431,7 +441,7 @@ export default function DotGrid() {
 				let grow = 1;
 				if (target > 0.01) {
 					const headDist = distHead || 0.0001;
-					const force = pushAmt * (reveal > p.baseOpacity ? reveal : 0);
+					const force = pushAmt * (reveal > baseOpacity ? reveal : 0);
 					ox = ((d.x - head.x) / headDist) * force;
 					oy = ((d.y - head.y) / headDist) * force;
 					grow = 1 + (p.grow - 1) * target + reveal * p.waveBoost * wave * 0.6;
@@ -447,7 +457,7 @@ export default function DotGrid() {
 				const pr = Math.max(0, DOT_BASE_RADIUS * grow);
 				// Only lit (blob) dots blur: resting dots stay crisp, and the blur fades in as a
 				// dot brightens above the resting level, so the transition has no hard edge.
-				const blurMix = d.m * smoothstep((d.a - p.baseOpacity) / TEXT_LIT_RAMP);
+				const blurMix = d.m * smoothstep((d.a - baseOpacity) / TEXT_LIT_RAMP);
 				const sharpA = d.a * (1 - blurMix);
 				const blurA = d.a * blurMix * TEXT_BLUR_DIM;
 
