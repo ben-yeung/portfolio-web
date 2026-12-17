@@ -5,14 +5,8 @@
 	height: 100%;
 	/* Behind all normal-flow content (which is z-index: auto) but above the page
 	   background. A positioned z-index: 0 canvas would paint OVER static content
-	   like section text, so it must be negative. Custom cursor (z-index: 10000)
-	   and everything else still sit on top. */
+	   like section text, so it must be negative. Everything else
+	   still sits on top. */
 	z-index: -1;
 	pointer-events: none;
-}
-
-/* Second layer for dots behind text: blurred so they soften into a haze under the words.
-   Same box as the sharp canvas; the draw loop cross-fades each dot between the two. */
-.blurCanvas {
-	filter: blur(3px);
 }

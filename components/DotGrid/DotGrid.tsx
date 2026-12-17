@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import styles from "./DotGrid.module.css";
 import { getParams, setParams, subscribe } from "./dotGridStore";
 import { dotGridSupported } from "./canRender";
+import { createBlurSprites } from "./blurSprites";
+import { createFrameMonitor } from "./liteEffects";
 import { AutoState, createAutoState, bounceStep, AUTO_SPEED } from "./autoPointer";
 
 interface Follower {
@@ -30,6 +32,13 @@ const ALPHA_BUCKETS = 64;
 // ease below is per-frame the blob would also move ~2x faster there. 12ms keeps 60Hz at
 // every frame, takes every other frame at 120Hz and lands near 72fps at 144Hz.
 const MIN_FRAME_MS = 12;
+// The easing constants are tuned per 60Hz frame. When frames come slower, the motion runs
+// this many 60Hz steps per redraw, so the blob keeps its speed instead of wading.
+const STEP_MS = 1000 / 60;
+const MAX_STEPS = 6;
+// Lite mode (slow frames and no graphics acceleration, see liteEffects.ts).
+const LITE_FRAME_MS = 30;
+const LITE_DPR = 1;
 
 // Ambient wave: a few broad, mostly vertical bands of light that sweep across the grid.
 // Each train is a long crest line whose travel direction wobbles slowly (so the bands lean
@@ -63,8 +72,8 @@ const WAVE_TRAINS: WaveTrain[] = [
 // the wavelength, 0.68 ≈ a fifth), ramped with smoothstep so band edges are soft.
 const WAVE_BAND_FLOOR = 0.68;
 
-// Readability: where the lit blob sits behind text, its dots cross-fade onto a second canvas
-// that has a CSS blur, so they soften into a haze instead of competing with the letters.
+// Readability: where the lit blob sits behind text, its dots cross-fade to pre-blurred
+// sprites (see blurSprites.ts), so they soften into a haze instead of competing with the letters.
 // The mask is per dot, measured from the text's own line boxes and feathered at the edges,
 // so there is no box: just dots that go soft as they approach the words.
 const TEXT_FEATHER = 12; // px, soft falloff from a glyph box's edge to fully sharp
@@ -106,8 +115,7 @@ function edgeNoise(angle: number, t: number): number {
 }
 
 // One path + one fill per opacity level instead of one per dot (~700 → ≤64 fill calls per
-// frame). Fewer draw calls means less raster work each frame, and every backdrop-filter above
-// the canvas has to be recomputed whenever the canvas changes. Empties the queues.
+// frame). Fewer draw calls means less raster work each frame. Empties the queues.
 function drawBuckets(c: CanvasRenderingContext2D, queues: number[][], r: number, g: number, b: number) {
 	for (let i = 0; i < ALPHA_BUCKETS; i++) {
 		const q = queues[i];
@@ -128,15 +136,12 @@ function drawBuckets(c: CanvasRenderingContext2D, queues: number[][], r: number,
 
 export default function DotGrid() {
 	const canvasRef = useRef<HTMLCanvasElement>(null);
-	const blurCanvasRef = useRef<HTMLCanvasElement>(null);
 
 	useEffect(() => {
 		const canvas = canvasRef.current;
-		const blurCanvas = blurCanvasRef.current;
-		if (!canvas || !blurCanvas) return;
+		if (!canvas) return;
 		const ctx = canvas.getContext("2d");
-		const bctx = blurCanvas.getContext("2d");
-		if (!ctx || !bctx) return;
+		if (!ctx) return;
 
 		// The effect now ALWAYS runs. dotGridSupported() no longer disables it — it only picks
 		// the default pointer SOURCE: touch-only devices have no mouse, so they start in
@@ -149,8 +154,11 @@ export default function DotGrid() {
 		const touchOnly = !dotGridSupported();
 		const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-		const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-		let dots: Dot[] = [];
+		let lite = false;
+		let dpr = 1; // owned by sizeCanvas()
+		const blurSprite = createBlurSprites();
+		let dots: Dot[] = []; // row-major, `cols` per row
+		let cols = 0;
 		let lastSpacing = 0; // owned by buildGrid(); the spacing-rebuild subscriber reads it
 		const followers: Follower[] = Array.from({ length: FOLLOWER_COUNT }, () => ({ x: -9999, y: -9999 }));
 		const mouse = { x: -9999, y: -9999 };
@@ -179,6 +187,7 @@ export default function DotGrid() {
 					dots.push({ x, y, a: 0, m: 0, mt: 0 });
 				}
 			}
+			cols = Math.max(0, Math.ceil((window.innerWidth - spacing * 0.5) / spacing));
 			textDirty = true;
 		};
 
@@ -210,33 +219,41 @@ export default function DotGrid() {
 					textRects.push(r.left, r.top + inset, r.right, r.bottom - inset);
 				}
 			}
-			for (const d of dots) {
-				let m = 0;
-				for (let k = 0; k < textRects.length; k += 4) {
-					const dx = Math.max(textRects[k] - d.x, 0, d.x - textRects[k + 2]);
-					const dy = Math.max(textRects[k + 1] - d.y, 0, d.y - textRects[k + 3]);
-					if (dx >= TEXT_FEATHER || dy >= TEXT_FEATHER) continue;
-					m = Math.max(m, 1 - smoothstep(Math.hypot(dx, dy) / TEXT_FEATHER));
-					if (m >= 1) break;
+			// Visit only the dots around each rect (the grid is regular, so their rows and
+			// columns follow from the spacing) instead of testing every dot against every rect.
+			for (const d of dots) d.mt = 0;
+			const rows = cols ? dots.length / cols : 0;
+			const toIndex = (v: number) => v / lastSpacing - 0.5;
+			for (let k = 0; k < textRects.length; k += 4) {
+				const [left, top, right, bottom] = [textRects[k], textRects[k + 1], textRects[k + 2], textRects[k + 3]];
+				const c0 = Math.max(0, Math.ceil(toIndex(left - TEXT_FEATHER)));
+				const c1 = Math.min(cols - 1, Math.floor(toIndex(right + TEXT_FEATHER)));
+				const r0 = Math.max(0, Math.ceil(toIndex(top - TEXT_FEATHER)));
+				const r1 = Math.min(rows - 1, Math.floor(toIndex(bottom + TEXT_FEATHER)));
+				for (let row = r0; row <= r1; row++) {
+					for (let col = c0; col <= c1; col++) {
+						const d = dots[row * cols + col];
+						const dx = Math.max(left - d.x, 0, d.x - right);
+						const dy = Math.max(top - d.y, 0, d.y - bottom);
+						d.mt = Math.max(d.mt, 1 - smoothstep(Math.hypot(dx, dy) / TEXT_FEATHER));
+					}
 				}
-				d.mt = m;
 			}
 		};
 		const markTextDirty = () => {
 			textDirty = true;
 		};
 
-		const resize = () => {
+		const sizeCanvas = () => {
+			dpr = lite ? LITE_DPR : Math.min(window.devicePixelRatio || 1, MAX_DPR);
 			canvas.width = Math.floor(window.innerWidth * dpr);
 			canvas.height = Math.floor(window.innerHeight * dpr);
 			canvas.style.width = `${window.innerWidth}px`;
 			canvas.style.height = `${window.innerHeight}px`;
 			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-			blurCanvas.width = canvas.width;
-			blurCanvas.height = canvas.height;
-			blurCanvas.style.width = canvas.style.width;
-			blurCanvas.style.height = canvas.style.height;
-			bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		};
+		const resize = () => {
+			sizeCanvas();
 			buildGrid();
 		};
 
@@ -288,21 +305,29 @@ export default function DotGrid() {
 
 		let rafId = 0;
 
-		let lastDraw = -Infinity;
+		let lastDraw = 0;
+		const monitorFrame = createFrameMonitor(() => {
+			lite = true;
+			sizeCanvas();
+		});
 		const frame = (ts: number) => {
-			if (ts - lastDraw < MIN_FRAME_MS) {
+			monitorFrame(ts);
+			const sinceDraw = ts - lastDraw;
+			if (sinceDraw < (lite ? LITE_FRAME_MS : MIN_FRAME_MS)) {
 				rafId = requestAnimationFrame(frame);
 				return;
 			}
+			const firstDraw = lastDraw === 0;
 			lastDraw = ts;
+			// Exactly 1 at 60Hz and above.
+			const steps = firstDraw ? 1 : Math.min(MAX_STEPS, Math.max(1, Math.round(sinceDraw / STEP_MS)));
 			const t = ts * 0.001;
 			const p = getParams();
 			const isDark = document.body.classList.contains("dark");
-			const [cr, cg, cb] = isDark ? p.colorDark : p.colorLight;
+			const color = isDark ? p.colorDark : p.colorLight;
 			const baseOpacity = isDark ? p.baseOpacity : p.baseOpacityLight;
 
 			ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-			bctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
 			// Re-measure text at most once per frame (scroll / resize / periodic tick set the flag).
 			if (textDirty) {
 				textDirty = false;
@@ -312,27 +337,29 @@ export default function DotGrid() {
 			// Resolve the active pointer source into `mouse` (the head target). In "pointer"
 			// mode `mouse` is already maintained by onMouseMove, so nothing to do here.
 			if (mode === "auto") {
-				if (touchActive) {
-					// Ease toward the finger, then steer the autonomous velocity to match the
-					// direction of THAT movement. So when the finger lifts, the blob resumes
-					// traveling the way it was just pulled — tap below a rising blob and it
-					// continues downward, instead of snapping back to its old upward heading.
-					const px = auto.x;
-					const py = auto.y;
-					auto.x += (touchPoint.x - auto.x) * TOUCH_EASE;
-					auto.y += (touchPoint.y - auto.y) * TOUCH_EASE;
-					const dx = auto.x - px;
-					const dy = auto.y - py;
-					const d = Math.hypot(dx, dy);
-					if (d > 0.05) {
-						// Once the blob is nearly on the finger the delta shrinks; below the
-						// threshold we keep the last good heading rather than jittering.
-						auto.vx = (dx / d) * AUTO_SPEED;
-						auto.vy = (dy / d) * AUTO_SPEED;
+				for (let step = 0; step < steps; step++) {
+					if (touchActive) {
+						// Ease toward the finger, then steer the autonomous velocity to match the
+						// direction of THAT movement. So when the finger lifts, the blob resumes
+						// traveling the way it was just pulled — tap below a rising blob and it
+						// continues downward, instead of snapping back to its old upward heading.
+						const px = auto.x;
+						const py = auto.y;
+						auto.x += (touchPoint.x - auto.x) * TOUCH_EASE;
+						auto.y += (touchPoint.y - auto.y) * TOUCH_EASE;
+						const dx = auto.x - px;
+						const dy = auto.y - py;
+						const d = Math.hypot(dx, dy);
+						if (d > 0.05) {
+							// Once the blob is nearly on the finger the delta shrinks; below the
+							// threshold we keep the last good heading rather than jittering.
+							auto.vx = (dx / d) * AUTO_SPEED;
+							auto.vy = (dy / d) * AUTO_SPEED;
+						}
+					} else if (!reduceMotion) {
+						// Autonomous slow bounce. (reduced-motion + no touch => hold last position.)
+						bounceStep(auto, window.innerWidth, window.innerHeight, isPortrait());
 					}
-				} else if (!reduceMotion) {
-					// Autonomous slow bounce. (reduced-motion + no touch => hold last position.)
-					bounceStep(auto, window.innerWidth, window.innerHeight, isPortrait());
 				}
 				mouse.x = auto.x;
 				mouse.y = auto.y;
@@ -351,15 +378,20 @@ export default function DotGrid() {
 
 			// Head tracks the pointer; each tail follower trails the previous one.
 			// Higher wake => smaller tailEase => longer streak when moving fast.
-			followers[0].x += (mouse.x - followers[0].x) * HEAD_EASE;
-			followers[0].y += (mouse.y - followers[0].y) * HEAD_EASE;
 			const tailEase = 0.55 - p.wake * 0.42;
-			for (let i = 1; i < FOLLOWER_COUNT; i++) {
-				followers[i].x += (followers[i - 1].x - followers[i].x) * tailEase;
-				followers[i].y += (followers[i - 1].y - followers[i].y) * tailEase;
+			for (let step = 0; step < steps; step++) {
+				followers[0].x += (mouse.x - followers[0].x) * HEAD_EASE;
+				followers[0].y += (mouse.y - followers[0].y) * HEAD_EASE;
+				for (let i = 1; i < FOLLOWER_COUNT; i++) {
+					followers[i].x += (followers[i - 1].x - followers[i].x) * tailEase;
+					followers[i].y += (followers[i - 1].y - followers[i].y) * tailEase;
+				}
 			}
+			const fadeEase = steps === 1 ? p.fade : 1 - (1 - p.fade) ** steps;
+			const maskEase = steps === 1 ? TEXT_MASK_EASE : 1 - (1 - TEXT_MASK_EASE) ** steps;
 
 			const R = p.radius;
+			const reachSq = (R * 1.5) ** 2;
 			const head = followers[0];
 			const tailFloor = 1 - p.falloff * 0.9;
 
@@ -394,11 +426,12 @@ export default function DotGrid() {
 					const f = followers[i];
 					const dx = d.x - f.x;
 					const dy = d.y - f.y;
-					const dist = Math.hypot(dx, dy);
+					const distSq = dx * dx + dy * dy;
 					// Cheap bound: the largest possible ri is R * ~1.36 (head follower,
 					// edge noise at +amplitude). Skip atan2/edgeNoise for dots that
 					// cannot be inside this follower's blob.
-					if (dist >= R * 1.5) continue;
+					if (distSq >= reachSq) continue;
+					const dist = Math.sqrt(distSq);
 					const angle = Math.atan2(dy, dx);
 					// Taper radius down the tail so the wake forms a teardrop;
 					// modulate by angular noise for the irregular edge.
@@ -410,7 +443,9 @@ export default function DotGrid() {
 				const reveal = 1 - inv;
 
 				// Topographic brightness: peak under the cursor head, dim outward.
-				const distHead = Math.hypot(d.x - head.x, d.y - head.y);
+				const hx = d.x - head.x;
+				const hy = d.y - head.y;
+				const distHead = Math.sqrt(hx * hx + hy * hy); // hypot is far slower, and this runs per dot
 				const headProx = smoothstep(1 - distHead / R);
 				// Click-ripple rings at this dot (summed).
 				let ring = 0;
@@ -448,8 +483,8 @@ export default function DotGrid() {
 				}
 
 				// Ease toward target for the trailing fade.
-				d.a += (target - d.a) * p.fade;
-				d.m += (d.mt - d.m) * TEXT_MASK_EASE;
+				d.a += (target - d.a) * fadeEase;
+				d.m += (d.mt - d.m) * maskEase;
 				if (d.a < 0.002) continue;
 
 				const px = d.x + ox;
@@ -466,8 +501,18 @@ export default function DotGrid() {
 				if (blurA >= 0.002) blurBuckets[Math.min(ALPHA_BUCKETS - 1, (blurA * ALPHA_BUCKETS) | 0)].push(px, py, pr);
 			}
 
-			drawBuckets(ctx, buckets, cr, cg, cb);
-			drawBuckets(bctx, blurBuckets, cr, cg, cb);
+			drawBuckets(ctx, buckets, color[0], color[1], color[2]);
+			for (let i = 0; i < ALPHA_BUCKETS; i++) {
+				const q = blurBuckets[i];
+				if (q.length === 0) continue;
+				ctx.globalAlpha = (i + 0.5) / ALPHA_BUCKETS;
+				for (let k = 0; k < q.length; k += 3) {
+					const sprite = blurSprite(q[k + 2], dpr, color);
+					if (sprite) ctx.drawImage(sprite.image, q[k] - sprite.half, q[k + 1] - sprite.half, sprite.half * 2, sprite.half * 2);
+				}
+				q.length = 0;
+			}
+			ctx.globalAlpha = 1;
 
 			rafId = requestAnimationFrame(frame);
 		};
@@ -545,10 +590,5 @@ export default function DotGrid() {
 		};
 	}, []);
 
-	return (
-		<>
-			<canvas ref={canvasRef} className={styles.dotCanvas} aria-hidden="true" />
-			<canvas ref={blurCanvasRef} className={`${styles.dotCanvas} ${styles.blurCanvas}`} aria-hidden="true" />
-		</>
-	);
+	return <canvas ref={canvasRef} className={styles.dotCanvas} aria-hidden="true" />;
 }
