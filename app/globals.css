@@ -56,6 +56,10 @@ body {
 }
 
 body.dark {
+	--cursor-default: image-set(url("/assets/cursors/default-dark.png") 1x, url("/assets/cursors/default-dark@2x.png") 2x) 10 5, auto;
+	--cursor-pointer: image-set(url("/assets/cursors/pointer-dark.png") 1x, url("/assets/cursors/pointer-dark@2x.png") 2x) 8 5, pointer;
+	--cursor-grab: image-set(url("/assets/cursors/grab-dark.png") 1x, url("/assets/cursors/grab-dark@2x.png") 2x) 10 5, grabbing;
+	--cursor-text: image-set(url("/assets/cursors/text-dark.png") 1x, url("/assets/cursors/text-dark@2x.png") 2x) 16 16, text;
 	background-color: #18181b;
 	color: #ffffff;
 	--input-bg: rgba(39, 39, 42, 0.45);
@@ -87,6 +91,10 @@ body.dark {
 }
 
 body.light {
+	--cursor-default: image-set(url("/assets/cursors/default-light.png") 1x, url("/assets/cursors/default-light@2x.png") 2x) 10 5, auto;
+	--cursor-pointer: image-set(url("/assets/cursors/pointer-light.png") 1x, url("/assets/cursors/pointer-light@2x.png") 2x) 8 5, pointer;
+	--cursor-grab: image-set(url("/assets/cursors/grab-light.png") 1x, url("/assets/cursors/grab-light@2x.png") 2x) 10 5, grabbing;
+	--cursor-text: image-set(url("/assets/cursors/text-light.png") 1x, url("/assets/cursors/text-light@2x.png") 2x) 16 16, text;
 	background-color: #f5ebe1;
 	color: #27272a;
 	--input-bg: rgba(255, 255, 255, 0.5);
@@ -113,6 +121,44 @@ body.light {
 
 	/* Tech Badge Variables */
 	--tech-badge-bg: rgba(0, 0, 0, 0.1);
+}
+
+/* Custom cursor: real CSS cursors, so the OS moves them with no lag in any browser and no
+   per-move work on the page. (An element following the pointer from JS is always a frame or
+   more behind, most noticeably in Safari or without a GPU.) Images must stay within 32x32
+   CSS px: Chrome refuses larger ones near the edge of the viewport.
+   Cursors inherit, so only elements the browser styles itself need their own rule.
+   .overText is toggled by hooks/useTextCursor.ts while the pointer is over a letter. */
+body {
+	cursor: var(--cursor-default);
+}
+
+a,
+button,
+input,
+textarea {
+	cursor: var(--cursor-pointer);
+}
+
+body:active,
+body:active :is(a, button, input, textarea) {
+	cursor: var(--cursor-grab);
+}
+
+body.overText,
+body.overText:active {
+	cursor: var(--cursor-text);
+}
+
+/* Lite effects, for slow machines without graphics acceleration (components/DotGrid/
+   liteEffects.ts): no backdrop blurs, with an opaque surface where one kept text legible. */
+html[data-effects="lite"] * {
+	-webkit-backdrop-filter: none !important;
+	backdrop-filter: none !important;
+}
+
+html[data-effects="lite"] body nav {
+	background-image: var(--card-surface), var(--glass-edge) !important;
 }
 
 /* Switcher/Button Styles */

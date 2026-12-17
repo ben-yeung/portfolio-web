@@ -39,6 +39,14 @@
 	width: clamp(27.5rem, 45vw, 45rem);
 }
 
+/* .row's mask isolates its contents, so a card's backdrop blur can only sample the empty row
+   behind it, never the dot grid: it has no visible effect but is recomputed for every card on
+   every frame the track moves. Costly everywhere, crippling without a GPU. */
+.cardSlot > div {
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
 .edgeHint {
 	position: absolute;
 	top: 0;
